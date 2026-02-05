@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chronomètre EPS – Mobile</title>
+
+<style>
+body {
+  background:#0f0f0f;
+  color:#f0f0f0;
+  font-family:Arial, sans-serif;
+  margin:0;
+  padding:10px;
+}
+
+.poste {
+  background:#1c1c1c;
+  padding:15px;
+  margin-bottom:20px;
+  border-radius:14px;
+}
+
+h2 {
+  text-align:center;
+  margin-bottom:10px;
+}
+
+input {
+  width:100%;
+  padding:12px;
+  font-size:1em;
+  margin-bottom:8px;
+  border-radius:10px;
+  border:none;
+}
+
+.buttons {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:8px;
+  margin-bottom:10px;
+}
+
+button {
+  padding:14px;
+  font-size:1em;
+  border:none;
+  border-radius:12px;
+  color:white;
+}
+
+.start {background:#2ecc71}
+.lap {background:#3498db}
+.stop {background:#e74c3c}
+.reset {background:#7f8c8d}
+
+.chrono {
+  text-align:center;
+  font-size:2.6em;
+  margin:10px 0;
+}
+
+.allure {
+  text-align:center;
+  font-size:1.1em;
+  margin-bottom:6px;
+}
+
+.comment {
+  text-align:center;
+  font-weight:bold;
+  margin-bottom:6px;
+}
+
+canvas {
+  width:100%;
+  height:180px;
+  background:#121212;
+  border-radius:10px;
+}
+
+table {
+  width:100%;
+  border-collapse:collapse;
+  margin-top:10px;
+  font-size:0.9em;
+}
+
+th, td {
+  border:1px solid #333;
+  padding:6px;
+  text-align:center;
+}
+
+th {background:#2a2a2a}
+</style>
+</head>
+
+<body>
+
+<div id="container"></div>
+
+<script>
+function createPoste(label) {
+  const div = document.createElement("div");
+  div.className = "poste";
+
+  div.innerHTML = `
+    <h2>${label}</h2>
+    <input type="date" class="date">
+    <input placeholder="Nom" class="nom">
+    <input placeholder="Prénom" class="prenom">
+    <input type="number" value="400" placeholder="Distance (m)" class="distance">
+
+    <div class="buttons">
+      <button class="start">▶ Start</button>
+      <button class="lap">⏱ Tour</button>
+      <button class="stop">⏹ Stop</button>
+      <button class="reset">↺ Reset</button>
+    </div>
+
+    <div class="chrono">00:00.000</div>
+    <div class="allure">Allure : — km/h</div>
+    <div class="comment">—</div>
+
+    <canvas width="400" height="180"></canvas>
+
+    <table>
+      <thead><tr><th>Tour</th><th>Temps</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  `;
+
+  document.getElementById("container").appendChild(div);
+
+  let startTime, lastLap, interval;
+  let laps = [];
+
+  const chrono = div.querySelector(".chrono");
+  const allure = div.querySelector(".allure");
+  const comment = div.querySelector(".comment");
+  const tbody = div.querySelector("tbody");
+  const canvas = div.querySelector("canvas");
+  const ctx = canvas.getContext("2d");
+
+  div.querySelector(".start").onclick = () => {
+    if(interval) return;
+    startTime = Date.now();
+    lastLap = startTime;
+    laps = [];
+    tbody.innerHTML = "";
+    interval = setInterval(() => {
+      chrono.textContent = format(Date.now() - startTime);
+    }, 10);
+    comment.textContent = "Course en cours...";
+  };
+
+  div.querySelector(".lap").onclick = () => {
+    if(!interval) return;
+    const now = Date.now();
+    const lap = now - lastLap;
+    lastLap = now;
+    laps.push(lap);
+    tbody.innerHTML += `<tr><td>${laps.length}</td><td>${format(lap)}</td></tr>`;
+    updateAllure();
+    draw();
+  };
+
+  div.querySelector(".stop").onclick = () => {
+    clearInterval(interval);
+    interval = null;
+    analyse();
+  };
+
+  div.querySelector(".reset").onclick = () => {
+    clearInterval(interval);
+    interval = null;
+    chrono.textContent = "00:00.000";
+    allure.textContent = "Allure : — km/h";
+    comment.textContent = "—";
+    tbody.innerHTML = "";
+    laps = [];
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+  };
+
+  function updateAllure() {
+    const dist = Number(div.querySelector(".distance").value);
+    const totalH = laps.reduce((a,b)=>a+b,0)/3600000;
+    if(!totalH) return;
+    const v = (laps.length * dist / 1000) / totalH;
+    allure.textContent = `Allure : ${v.toFixed(2)} km/h`;
+  }
+
+  function analyse() {
+    if(laps.length < 2) return;
+    const avg = laps.reduce((a,b)=>a+b)/laps.length;
+    const first = laps[0];
+    const last = laps[laps.length-1];
+
+    let txt = "Allure régulière 👍";
+    if(first < avg*0.85) txt = "Départ trop rapide";
+    else if(last > avg*1.15) txt = "Ralentissement en fin de course";
+
+    comment.textContent = txt;
+  }
+
+  function draw() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    if(!laps.length) return;
+    const max = Math.max(...laps);
+    const pad = 20;
+    const step = (canvas.width-pad*2)/(laps.length-1||1);
+    ctx.strokeStyle="#4aa3ff";
+    ctx.beginPath();
+    laps.forEach((l,i)=>{
+      const x = pad+i*step;
+      const y = canvas.height-pad-(l/max)*(canvas.height-pad*2);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+    });
+    ctx.stroke();
+  }
+}
+
+function format(ms){
+  const s = Math.floor(ms/1000);
+  return `${String(Math.floor(s/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}.${String(ms%1000).padStart(3,"0")}`;
+}
+
+createPoste("Poste 1");
+createPoste("Poste 2");
+createPoste("Poste 3");
+createPoste("Poste 4");
+</script>
+
+</body>
+</html>
